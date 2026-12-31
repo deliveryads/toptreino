@@ -73,3 +73,4 @@ Os treinos da versão de teste não passam sozinhos. Nela, exporte o backup; no 
 - Cada registro aceita 45 mil caracteres, muito acima de um treino comum. Cada conta guarda até 5.000 registros, com os apagados, e 5 milhões de caracteres.
 - As gravações entram uma por vez, e o Google limita cada conta a 30 execuções ao mesmo tempo. Serve para dezenas de pessoas. Para centenas usando juntas, será preciso outro banco.
 - Se dois aparelhos mudarem o mesmo registro, vale a última mudança que chegar.
+- Todos os apps em `deliveryads.github.io` dividem o armazenamento do navegador, inclusive a entrada na conta. Só publique ali apps de confiança. Um endereço próprio evita isso.

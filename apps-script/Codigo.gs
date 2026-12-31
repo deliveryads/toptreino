@@ -17,8 +17,8 @@ const VERSAO = 1;
 const DIAS_SESSAO = 60;
 const MAX_SESSOES = 5;
 const LIMITES = { mudancas: 200, texto: 45000, registros: 5000, conta: 5000000, pagina: 200, paginaTexto: 3000000 };
-/** Tentativas de login por e-mail a cada 10 minutos e de todos por hora. O Google aceita 20 mil consultas por dia. */
-const LOGINS = { email: 10, total: 600 };
+/** Tentativas de login por hora, somando todos. O Google aceita 20 mil consultas por dia. Por e-mail não: bastaria forjar o de alguém para barrar essa pessoa. */
+const LOGINS = 600;
 const TABELAS = ['treinos', 'sessoes', 'ajustes'];
 const ABAS = {
   Usuarios: ['id_google', 'email', 'nome', 'data_cadastro', 'ultimo_acesso', 'status', 'sessoes'],
@@ -173,7 +173,7 @@ function conferirGoogle(credencial) {
   } catch (e) { /* recusado abaixo */ }
   // Descarta o que é claramente inválido antes de gastar a cota de chamadas.
   if (partes.length !== 3 || previa.aud !== cliente) falhar('login', 'Login do Google inválido. Entre de novo.');
-  if (muitas('login:' + resumo(String(previa.email).toLowerCase()).slice(0, 32), LOGINS.email, 600) || muitas('logins', LOGINS.total, 3600)) falhar('ocupado', 'Muitas tentativas de entrar. Espere alguns minutos.');
+  if (muitas('logins', LOGINS, 3600)) falhar('ocupado', 'Muitas tentativas de entrar. Espere alguns minutos.');
   const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credencial), { muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) falhar('login', 'Login do Google inválido ou vencido. Entre de novo.');
   const d = JSON.parse(r.getContentText());
