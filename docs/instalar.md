@@ -1,5 +1,7 @@
 # Colocar o Toptreino 10 no ar
 
+**Ainda não siga: correções de segurança em andamento.**
+
 Faça no computador, na ordem. Tudo é gratuito e não pede cartão. O app funciona sem isto, mas os treinos ficam só no aparelho.
 
 ## 1. Banco de dados
@@ -45,6 +47,8 @@ No repositório [deliveryads/toptreino](https://github.com/deliveryads/toptreino
 }
 ```
 
+Antes de salvar, em <https://github.com/settings/emails>, ligue **Keep my email addresses private**. Senão, seu e-mail fica visível no histórico quando o repositório for público.
+
 Os dois valores são públicos por natureza. Nunca ponha aqui a chave secreta do cliente.
 
 ## 5. Publicar
@@ -66,7 +70,6 @@ Os treinos da versão de teste não passam sozinhos. Nela, exporte o backup; no 
 
 ## Limites
 
-- Cada registro aceita 45 mil caracteres, muito acima de um treino comum. Cada conta guarda até 5.000 registros, e os apagados contam.
+- Cada registro aceita 45 mil caracteres, muito acima de um treino comum. Cada conta guarda até 5.000 registros, com os apagados, e 5 milhões de caracteres.
 - As gravações entram uma por vez, e o Google limita cada conta a 30 execuções ao mesmo tempo. Serve para dezenas de pessoas. Para centenas usando juntas, será preciso outro banco.
 - Se dois aparelhos mudarem o mesmo registro, vale a última mudança que chegar.
-- Todos os apps em `deliveryads.github.io` dividem o armazenamento do navegador. Só publique ali apps de confiança. Um domínio próprio ou outra hospedagem evita isso.

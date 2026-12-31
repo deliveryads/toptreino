@@ -16,17 +16,20 @@
 const VERSAO = 1;
 const DIAS_SESSAO = 60;
 const MAX_SESSOES = 5;
-const LIMITES = { mudancas: 200, texto: 45000, registros: 5000, pagina: 200, paginaTexto: 3000000 };
+const LIMITES = { mudancas: 200, texto: 45000, registros: 5000, conta: 5000000, pagina: 200, paginaTexto: 3000000 };
+/** Tentativas de login por e-mail a cada 10 minutos e de todos por hora. O Google aceita 20 mil consultas por dia. */
+const LOGINS = { email: 10, total: 600 };
 const TABELAS = ['treinos', 'sessoes', 'ajustes'];
 const ABAS = {
   Usuarios: ['id_google', 'email', 'nome', 'data_cadastro', 'ultimo_acesso', 'status', 'sessoes'],
-  Registros: ['id_usuario', 'tabela', 'id', 'rev', 'apagado', 'dados']
+  Registros: ['id_usuario', 'tabela', 'id', 'rev', 'apagado', 'tamanho', 'dados']
 };
 
 /* ---------- instalação: execute pelo editor ---------- */
 
 /** Cria as abas que faltam e confere a configuração. Pode repetir: não apaga nada. */
 function instalar() {
+  PROPS = null;
   const p = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(ABAS).forEach(nome => {
     let s = p.getSheetByName(nome);
@@ -52,6 +55,7 @@ function doGet() {
 
 function doPost(e) {
   const p = (e && e.parameter) || {};
+  PROPS = null;
   try {
     const acao = Object.prototype.hasOwnProperty.call(ACOES, p.acao) ? ACOES[p.acao] : null;
     if (!acao) falhar('acao', 'Pedido desconhecido. Atualize o app.');
@@ -64,11 +68,14 @@ function doPost(e) {
   }
 }
 
+const SESSAO_VENCIDA = 'Sua entrada venceu. Entre com o Google de novo.';
 const ACOES = { login: login, sincronizar: sincronizar, sair: sair, apagarConta: apagarConta };
 
 /** Uma mudança por vez: sem isso, duas pessoas gravando juntas poderiam usar a mesma linha. */
 function comTrava(p, acao) {
   // A conferência no Google é lenta e não toca na planilha, então fica fora da trava.
+  // Sessão com outro formato nem chega à planilha.
+  if (acao !== login && !/^[0-9a-f]{64}$/.test(p.sessao || '')) falhar('sessao', SESSAO_VENCIDA);
   const extra = acao === login ? conferirGoogle(p.credencial) : null;
   const trava = LockService.getScriptLock();
   if (!trava.tryLock(20000)) falhar('ocupado', 'O banco de dados está ocupado. Tente de novo em instantes.');
@@ -93,7 +100,12 @@ function falhar(codigo, texto) {
 
 /* ---------- configuração ---------- */
 
-function prop(nome) { return String(PropertiesService.getScriptProperties().getProperty(nome) || '').trim(); }
+/** Lidas uma vez por pedido, porque a leitura também tem cota. */
+let PROPS = null;
+function prop(nome) {
+  PROPS = PROPS || PropertiesService.getScriptProperties().getProperties();
+  return String(PROPS[nome] || '').trim();
+}
 function acessoAberto() { return prop('ACESSO').toLowerCase() === 'aberto'; }
 function maxUsuarios() { return Number(prop('MAX_USUARIOS')) || 100; }
 function emailsPermitidos() { return prop('EMAILS_PERMITIDOS').toLowerCase().split(/[\s,;]+/).filter(Boolean); }
@@ -161,13 +173,24 @@ function conferirGoogle(credencial) {
   } catch (e) { /* recusado abaixo */ }
   // Descarta o que é claramente inválido antes de gastar a cota de chamadas.
   if (partes.length !== 3 || previa.aud !== cliente) falhar('login', 'Login do Google inválido. Entre de novo.');
+  if (muitas('login:' + resumo(String(previa.email).toLowerCase()).slice(0, 32), LOGINS.email, 600) || muitas('logins', LOGINS.total, 3600)) falhar('ocupado', 'Muitas tentativas de entrar. Espere alguns minutos.');
   const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credencial), { muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) falhar('login', 'Login do Google inválido ou vencido. Entre de novo.');
   const d = JSON.parse(r.getContentText());
   const certo = d.aud === cliente && ['accounts.google.com', 'https://accounts.google.com'].indexOf(d.iss) >= 0 &&
     Number(d.exp) * 1000 > Date.now() && String(d.email_verified) === 'true' && /^\d+$/.test(d.sub) && d.email;
   if (!certo) falhar('login', 'Login do Google inválido ou vencido. Entre de novo.');
+  // Fora do Gmail e das contas de empresa, o Google não garante que o e-mail ainda é da mesma pessoa.
+  if (!acessoAberto() && !/@gmail\.com$/i.test(d.email) && !d.hd) falhar('acesso', 'Entre com uma conta do Gmail ou da empresa.');
   return { sub: String(d.sub), email: String(d.email).toLowerCase(), nome: semFormula(d.name) };
+}
+
+function muitas(chave, limite, segundos) {
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get(chave)) || 0;
+  if (n >= limite) return true;
+  cache.put(chave, String(n + 1), segundos);
+  return false;
 }
 
 function login(p, google) {
@@ -187,19 +210,20 @@ function login(p, google) {
   return { sessao: sessao, conta: idDaConta(u), email: google.email, nome: google.nome };
 }
 
-function dono(p) {
+function dono(p, mesmoBloqueado) {
   const r = p.sessao ? resumo(p.sessao) : '';
   const u = r && usuarios().find(x => lerSessoes(x.sessoes).some(s => s.r === r));
-  if (!u) falhar('sessao', 'Sua entrada venceu. Entre com o Google de novo.');
-  if (u.status !== 'ativo' || !liberado(u.email)) falhar('acesso', 'O acesso de ' + u.email + ' não está liberado.');
+  if (!u) falhar('sessao', SESSAO_VENCIDA);
+  if (!mesmoBloqueado && (u.status !== 'ativo' || !liberado(u.email))) falhar('acesso', 'O acesso de ' + u.email + ' não está liberado.');
   return u;
 }
 
+/** Com `todos`, encerra a entrada em todos os aparelhos. */
 function sair(p) {
   const r = resumo(p.sessao || '');
   const u = usuarios().find(x => lerSessoes(x.sessoes).some(s => s.r === r));
   if (u) {
-    u.sessoes = textoSessoes(lerSessoes(u.sessoes).filter(s => s.r !== r));
+    u.sessoes = textoSessoes(lerSessoes(u.sessoes).filter(s => p.todos !== '1' && s.r !== r));
     gravarUsuario(u);
   }
   return {};
@@ -207,7 +231,7 @@ function sair(p) {
 
 /** Apaga a pessoa e tudo o que ela gravou. O histórico de versões da planilha ainda guarda por um tempo. */
 function apagarConta(p) {
-  const u = dono(p);
+  const u = dono(p, true);
   // Guarda a numeração antes: sem as linhas, ela poderia voltar atrás e esconder mudanças das outras pessoas.
   const s = aba('Registros');
   const linhas = lerLinhas(s, 4);
@@ -219,7 +243,9 @@ function apagarConta(p) {
     apagarLinhas(s, ini + 2, fim - ini + 1);
     fim = ini;
   }
-  apagarLinhas(aba('Usuarios'), u.linha, 1);
+  if (u.status === 'ativo') apagarLinhas(aba('Usuarios'), u.linha, 1);
+  // De quem está bloqueado fica só o número da conta, senão bastaria apagar para entrar de novo.
+  else gravarUsuario({ linha: u.linha, id_google: u.id_google, email: '', nome: '', data_cadastro: '', ultimo_acesso: '', status: u.status, sessoes: '' });
   return {};
 }
 /** A planilha não deixa apagar todas as linhas abaixo do cabeçalho. */
@@ -231,7 +257,7 @@ function apagarLinhas(s, primeira, quantas) {
 /* ---------- treinos ---------- */
 
 function ultimaRev(linhas) { return linhas.reduce((m, l) => Math.max(m, Number(l[3]) || 0), Number(prop('REV')) || 0); }
-function guardarRev(rev) { PropertiesService.getScriptProperties().setProperty('REV', String(rev)); }
+function guardarRev(rev) { if (PROPS) PROPS.REV = String(rev); PropertiesService.getScriptProperties().setProperty('REV', String(rev)); }
 
 /**
  * Recebe o que mudou no aparelho e devolve o que mudou na conta desde `desde`.
@@ -246,11 +272,12 @@ function sincronizar(p) {
   if (!Array.isArray(mudancas) || mudancas.length > LIMITES.mudancas) falhar('pedido', 'O app mandou um pedido inválido. Atualize o app.');
 
   const s = aba('Registros');
-  const linhas = lerLinhas(s, 5);
+  const linhas = lerLinhas(s, 6);
   const minhas = new Map();
-  linhas.forEach((l, i) => { if (String(l[0]) === u.id_google) minhas.set(l[1] + '/' + l[2], { linha: i + 2, tabela: String(l[1]), id: String(l[2]), rev: Number(l[3]), apagado: String(l[4]) === '1' }); });
+  linhas.forEach((l, i) => { if (String(l[0]) === u.id_google) minhas.set(l[1] + '/' + l[2], { linha: i + 2, tabela: String(l[1]), id: String(l[2]), rev: Number(l[3]), apagado: String(l[4]) === '1', tamanho: Number(l[5]) || 0 }); });
 
-  let rev = ultimaRev(linhas);
+  let rev = ultimaRev(linhas), total = 0;
+  minhas.forEach(r => { total += r.tamanho; });
   const recusados = [], novas = [], enviadas = new Set();
   mudancas.forEach(m => {
     const motivo = problema(m);
@@ -259,16 +286,20 @@ function sincronizar(p) {
     const antes = minhas.get(chave);
     if (m.dados === null && !antes) return;
     if (!antes && minhas.size >= LIMITES.registros) return recusados.push({ tabela: m.tabela, id: m.id, motivo: 'A conta chegou ao limite de ' + LIMITES.registros + ' registros.' });
+    const tamanho = m.dados === null ? 0 : m.dados.length;
+    const cresce = tamanho - (antes ? antes.tamanho : 0);
+    if (cresce > 0 && total + cresce > LIMITES.conta) return recusados.push({ tabela: m.tabela, id: m.id, motivo: 'A conta chegou ao limite de espaço.' });
+    total += cresce;
     rev++;
-    const linha = [u.id_google, m.tabela, m.id, rev, m.dados === null ? '1' : '', m.dados === null ? '' : m.dados];
+    const linha = [u.id_google, m.tabela, m.id, rev, m.dados === null ? '1' : '', tamanho, m.dados === null ? '' : m.dados];
     enviadas.add(chave);
     if (!antes) {
-      minhas.set(chave, { linha: 0, nova: novas.length, tabela: m.tabela, id: m.id, rev: rev, apagado: m.dados === null });
+      minhas.set(chave, { linha: 0, nova: novas.length, tabela: m.tabela, id: m.id, rev: rev, apagado: m.dados === null, tamanho: tamanho });
       novas.push(linha);
     } else {
       if (antes.linha) gravarLinhas(s, antes.linha, [linha]);
       else novas[antes.nova] = linha;
-      Object.assign(antes, { rev: rev, apagado: m.dados === null });
+      Object.assign(antes, { rev: rev, apagado: m.dados === null, tamanho: tamanho });
     }
   });
   gravarLinhas(s, linhas.length + 2, novas);
@@ -310,7 +341,7 @@ function lerDados(s, linhas) {
     if (b && l - b[1] <= 50) b[1] = l; else blocos.push([l, l]);
   });
   const pedidas = new Set(linhas);
-  blocos.forEach(b => s.getRange(b[0], 6, b[1] - b[0] + 1, 1).getValues().forEach((v, i) => { if (pedidas.has(b[0] + i)) textos.set(b[0] + i, String(v[0])); }));
+  blocos.forEach(b => s.getRange(b[0], 7, b[1] - b[0] + 1, 1).getValues().forEach((v, i) => { if (pedidas.has(b[0] + i)) textos.set(b[0] + i, String(v[0])); }));
   return textos;
 }
 

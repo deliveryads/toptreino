@@ -1,6 +1,6 @@
 /* Modo offline. O build preenche os nomes entre `__` (veja offline/plugin.ts). */
-const VERSAO = 'c9e6a5d13f20'
-const ARQUIVOS = ["./","assets/Grafico-CS5ExuFa.js","assets/Visualizador3D-C1ASfPbV.js","assets/archivo-BiZWqQLQ.woff2","assets/figura-cahXbwQR.js","assets/index-DyGkvo1s.css","assets/index-quwtxI02.js","assets/talktofit-DAVhX8EV.js","licencas.txt","icones/192.png","icones/512.png","manifest.webmanifest","miniaturas/0.webp","miniaturas/1.webp","miniaturas/2.webp","miniaturas/3.webp","miniaturas/4.webp","miniaturas/5.webp","miniaturas/6.webp","miniaturas/7.webp","miniaturas/8.webp","miniaturas/9.webp","nuvem.json","privacidade.css","privacidade.html"]
+const VERSAO = '2a6990a07c9c'
+const ARQUIVOS = ["./","assets/Grafico-Dj5F2CV_.js","assets/Visualizador3D-B4RQ5QKW.js","assets/archivo-BiZWqQLQ.woff2","assets/figura-cahXbwQR.js","assets/index-B7ji61a8.js","assets/index-DyGkvo1s.css","assets/talktofit-DAVhX8EV.js","licencas.txt","icones/192.png","icones/512.png","manifest.webmanifest","miniaturas/0.webp","miniaturas/1.webp","miniaturas/2.webp","miniaturas/3.webp","miniaturas/4.webp","miniaturas/5.webp","miniaturas/6.webp","miniaturas/7.webp","miniaturas/8.webp","miniaturas/9.webp","nuvem.json","privacidade.css","privacidade.html"]
 const PREFIXO = 'toptreino-10:'
 // O nome do arquivo já muda com o conteúdo. Sem `ignoreVary`, um servidor que manda `Vary: Origin` quebra o modo offline.
 const BUSCA = { ignoreSearch: true, ignoreVary: true }
